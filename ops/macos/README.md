@@ -171,6 +171,25 @@ each host. The collector combines native and ccusage evidence conservatively.
 Activity without corroborated counters remains partial or unlinked. It
 never emits session paths, config files or transcript content.
 
+A complete session can recover an otherwise missing model from consistent,
+allowlisted native turn metadata. Conflicting positive identities leave the
+model unknown. An internal review model is a recorded consumer only. It is
+ineligible for automatic selection. Efforts retain bounded lowercase labels,
+including `persistent`. New labels grant no authority. Optional `speeds`
+contains only directly recorded standard, fast or ultrafast service tiers
+when every observed turn specifies one. Missing speed stays unknown. Neither
+pricing labels nor persistent defaults establish per-turn speed. The existing
+project sidecar binds to the summary digest. Only exclusive verified session
+bindings can support delivery attribution.
+
+For an in-place upgrade, qualify both readers first. Preserve the existing
+job and its daily and project wrapper. Stage the verified exporter privately,
+compare the installed digest and metadata again, save the previous file and
+last good summary, then replace only the exporter atomically. Verify fresh
+checksummed output, counter arithmetic, project linkage and reader coverage.
+Restore only against a matching candidate and retain historical evidence.
+The installation commands below describe initial provisioning.
+
 Place the reviewed Python files in a stable owner-only support directory.
 Use the applicable verified machine profile before installation. After matching
 the physical Mac to its fleet ID, set `CCUSAGE_VERIFIED_HOSTNAME` to the
