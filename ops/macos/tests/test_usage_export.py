@@ -135,6 +135,25 @@ class UsageExportTests(unittest.TestCase):
             ],
         )
 
+    def test_native_model_and_evolving_effort_survive_cli_fallback(self):
+        path = self.write_session()
+        path.write_text(path.read_text().replace(MODEL, "codex-auto-review")
+                        .replace('"effort": "medium"', '"effort": "persistent", "service_tier": "fast"'))
+        self.export()
+        row = self.snapshot()["sessions"][0]
+        self.assertEqual(row["tokens"], COUNTERS)
+        self.assertEqual(row["models"], ["codex-auto-review"])
+        self.assertEqual(row["efforts"], ["persistent"])
+        self.assertEqual(row["speeds"], ["fast"])
+        path.write_text(path.read_text().replace("persistent", "future_mode")
+                        .replace("fast", "unsupported").replace("codex-auto-review", "fictional-never-share"))
+        self.export()
+        row = self.snapshot()["sessions"][0]
+        self.assertEqual(row["efforts"], ["future_mode"])
+        self.assertEqual(row["models"], [])
+        self.assertFalse(row.get("speeds"))
+        self.assertEqual(row["tokens"], COUNTERS)
+
     def test_next_run_replaces_same_session_and_catches_up_archived_sessions(self):
         self.write_session()
         self.export()

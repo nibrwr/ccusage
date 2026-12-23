@@ -20,9 +20,8 @@ SESSION_ID = re.compile(UUID)
 LOG_ID = re.compile(r"(?:^|-)" + f"({UUID})$")
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-.][a-zA-Z0-9.-]{1,32})?")
 MODEL = re.compile(r"(?:gpt-|codex-|o[134])[a-z0-9.-]{0,42}")
-EFFORTS = frozenset(
-    ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
-)
+EFFORT = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+SPEEDS = ("standard", "fast", "ultrafast")
 EVENT = re.compile(
     rb'^\{\s*(?:(?:"timestamp"\s*:\s*"[^"]+"|"ordinal"\s*:\s*[0-9]+)\s*,\s*)*"type"\s*:\s*"(session_meta|turn_context|event_msg)"'
 )
@@ -126,7 +125,7 @@ def verify_usage_row(row, latest_activity):
         "efforts",
         "tokens",
     }
-    if not required <= row.keys() <= required | {"codex_version"}:
+    if not required <= row.keys() <= required | {"codex_version", "speeds"}:
         raise ValueError("The summary includes fields outside the metadata projection")
     session, quality, version = (
         row["session_id"],
@@ -140,7 +139,9 @@ def verify_usage_row(row, latest_activity):
         or not isinstance(row["models"], list)
         or not all(MODEL.fullmatch(model) for model in row["models"])
         or not isinstance(row["efforts"], list)
-        or not all(effort in EFFORTS for effort in row["efforts"])
+        or not all(isinstance(e, str) and EFFORT.fullmatch(e) for e in row["efforts"])
+        or not isinstance(row.get("speeds", []), list)
+        or not all(speed in SPEEDS for speed in row.get("speeds", []))
         or (start is None and row["started_at"] is not None)
         or (last is None and row["last_activity"] is not None)
     ):
@@ -196,7 +197,8 @@ def native_metadata(path, session_id):
         "efforts": [],
         "tokens": None,
     }
-    efforts = set()
+    efforts, models, speeds = set(), set(), set()
+    missing_model = missing_speed = False
     complete = True
     last_counters = None
     with path.open("rb") as stream:
@@ -229,8 +231,18 @@ def native_metadata(path, session_id):
                     result["codex_version"] = version
             elif match[1] == b"turn_context":
                 effort = payload.get("effort") or payload.get("reasoning_effort")
-                if isinstance(effort, str) and effort in EFFORTS:
+                if isinstance(effort, str) and EFFORT.fullmatch(effort):
                     efforts.add(effort)
+                model = payload.get("model")
+                if isinstance(model, str) and MODEL.fullmatch(model):
+                    models.add(model)
+                else:
+                    missing_model = True
+                speed = payload.get("service_tier")
+                if speed in SPEEDS:
+                    speeds.add(speed)
+                else:
+                    missing_speed = True
             elif payload.get("type") == "token_count" and isinstance(
                 payload.get("info"), dict
             ):
@@ -246,6 +258,9 @@ def native_metadata(path, session_id):
                 last_counters = counters
                 result["last_activity"] = utc(event.get("timestamp"))
     result["efforts"] = sorted(efforts)
+    result["models"] = [] if missing_model else sorted(models)
+    if speeds and not missing_speed:
+        result["speeds"] = sorted(speeds)
     if complete and result["started_at"] and result["last_activity"]:
         result["tokens"] = last_counters
     return result
@@ -355,6 +370,10 @@ def collect(args):
             unlinked += 1
             continue
         models = reports[0]["models"] if reports else []
+        # The CLI can mark an explicitly recorded model as a pricing fallback.
+        # Disagreement between two positive identities cannot prove either one.
+        if primary["models"]:
+            models = primary["models"] if not models or models == primary["models"] else []
         complete = (
             all(item == primary for item in native)
             and bool(primary["tokens"])
@@ -363,6 +382,8 @@ def collect(args):
             and primary["tokens"] == reports[0]["tokens"]
             and primary["last_activity"] == reports[0]["last_activity"]
         )
+        if not complete:
+            primary.pop("speeds", None)
         sessions.append(
             {
                 **primary,
@@ -414,6 +435,8 @@ def publish(args):
     with os.fdopen(lock_fd, "r+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         data = collect(args)
+        if not args.session and data["coverage"]["complete"]:
+            verify_fleet_metadata(data, args.machine, datetime.now(timezone.utc))
         envelope = {"data": data, "sha256": hashlib.sha256(canonical(data)).hexdigest()}
         output.mkdir(mode=0o700, parents=True, exist_ok=True)
         target = output / (
